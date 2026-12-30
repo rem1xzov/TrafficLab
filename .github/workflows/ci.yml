@@ -20,3 +20,6 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - run: node src/cli.js --requests 10 --concurrency 2 --json
+      - name: Compare local reports in Chrome
+        if: runner.os == 'Linux' && matrix.node == 24
+        run: node scripts/check-viewer.js
