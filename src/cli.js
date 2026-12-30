@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { runSeries, renderHtml } from './series.js';
 import { runLab } from './lab.js';
 import { DEFAULTS } from './config.js';
@@ -7,7 +9,7 @@ const flags = new Map([
   ['--requests', 'requests'], ['--concurrency', 'concurrency'], ['--request-bytes', 'requestBytes'],
   ['--response-bytes', 'responseBytes'], ['--timeout-ms', 'timeoutMs'], ['--delay-ms', 'delayMs'], ['--fail-every', 'failEvery'],
 ]);
-const HELP = `TrafficLab 0.4.0 — loopback-only synthetic HTTP measurement
+const HELP = `TrafficLab 0.5.0 — loopback-only synthetic HTTP measurement
 Usage: npm start -- [options]
   --requests N       requests per scenario (default ${DEFAULTS.requests})
   --concurrency N    concurrent jobs (default ${DEFAULTS.concurrency})
@@ -22,6 +24,7 @@ Usage: npm start -- [options]
   --baseline         also run with delay and failures disabled
   --html             offline series report on stdout
   --json             JSON report instead of table
+  --self-test        fixed loopback diagnostics, compact JSON on stdout (use alone)
   --help             show help
 No host, URL, network proxy or real tariff settings are supported.`;
 
@@ -51,6 +54,23 @@ try {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--help') {
     console.log(HELP);
+  } else if (args.length === 1 && args[0] === '--self-test') {
+    // A leaked handle must fail the diagnostic even if the worker emitted JSON.
+    const worker = spawnSync(process.execPath, [fileURLToPath(new URL('./diagnostic.js', import.meta.url))],
+      { encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' });
+    let report;
+    try {
+      report = JSON.parse(worker.stdout);
+    } catch {
+      report = { diagnosticVersion: 1, ok: false, workerError: 'invalid-output' };
+    }
+    if (worker.status !== 0 || worker.error) {
+      report.ok = false;
+      report.workerError = worker.error?.code ?? 'exit';
+      report.status = worker.status;
+    }
+    console.log(JSON.stringify(report));
+    if (!report.ok) process.exitCode = 1;
   } else {
     const { options, json, html, baseline, repeat } = parse(args);
     if (options.profile || html || baseline || repeat !== undefined) {
