@@ -1,6 +1,6 @@
 {
   "name": "traffic-lab",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Loopback-only network measurement lab for synthetic traffic",
   "type": "module",

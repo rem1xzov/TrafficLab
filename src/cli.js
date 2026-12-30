@@ -9,7 +9,7 @@ const flags = new Map([
   ['--requests', 'requests'], ['--concurrency', 'concurrency'], ['--request-bytes', 'requestBytes'],
   ['--response-bytes', 'responseBytes'], ['--timeout-ms', 'timeoutMs'], ['--delay-ms', 'delayMs'], ['--fail-every', 'failEvery'],
 ]);
-const HELP = `TrafficLab 0.5.0 — loopback-only synthetic HTTP measurement
+const HELP = `TrafficLab 0.5.1 — loopback-only synthetic HTTP measurement
 Usage: npm start -- [options]
   --requests N       requests per scenario (default ${DEFAULTS.requests})
   --concurrency N    concurrent jobs (default ${DEFAULTS.concurrency})

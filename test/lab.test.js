@@ -81,3 +81,17 @@ test('CLI prints JSON and exits, rejects arbitrary host, path and malformed flag
     await assert.rejects(exec(process.execPath, [cli, ...args], { timeout: 5000 }), (err) => err.code === 1 && /TrafficLab:/.test(err.stderr));
   }
 });
+
+test('every observed HTTP client socket connects to IPv4 loopback', async () => {
+  const { channel } = await import('node:diagnostics_channel');
+  const sockets = channel('net.client.socket');
+  const peers = [];
+  const observe = ({ socket }) => socket.once('connect', () => peers.push(socket.remoteAddress));
+  sockets.subscribe(observe);
+  try {
+    await runLab({ requests: 4, concurrency: 2, failEvery: 2 });
+  } finally {
+    sockets.unsubscribe(observe);
+  }
+  assert.deepEqual(peers, Array(12).fill('127.0.0.1'));
+});

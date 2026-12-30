@@ -70,6 +70,10 @@ function decode(data) {
   const baseline = version === 1 ? false : data.baseline;
   check(integer(repeat,1,10) && typeof baseline === 'boolean');
   const jobs = o.requests * repeat;
+  // Mirror the total workload limits in src/config.js, including both conditions.
+  const comparisons = repeat * (baseline ? 2 : 1);
+  check(comparisons * 3 * o.requests * (o.requestBytes + o.responseBytes) <= 64 * 1024 * 1024);
+  check(comparisons * 2 * Math.ceil(o.requests / o.concurrency) * o.timeoutMs <= 120000);
   const rows = [];
   const conditions = baseline ? ['baseline','configured'] : ['configured'];
   if (version === 2) check(Array.isArray(data.summary) && data.summary.length === conditions.length * 2);
@@ -93,6 +97,9 @@ function decode(data) {
         p50 = s.p50Ms;
         p95 = s.p95Ms;
         rate = s.medianBps;
+        check(integer(success,0,jobs) && s.failedPct === Math.round(100 * (jobs-success) / jobs * 1000) / 1000);
+        check([s.minBps,rate,s.maxBps].every(metric) && s.minBps <= rate && rate <= s.maxBps);
+        check(success ? s.maxBps > 0 : s.maxBps === 0);
       }
       check([success,...errors].every(n => integer(n,0,jobs)));
       check(errors.reduce((sum,n) => sum+n,success) === jobs && metric(rate));

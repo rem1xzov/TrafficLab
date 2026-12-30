@@ -40,3 +40,18 @@ test('viewer rejects malformed metrics, options and ambiguous rows', async () =>
   assert.match(html, /default-src 'none'/);
   assert.doesNotMatch(html, /innerHTML|document.write|fetch\(|XMLHttpRequest|WebSocket/);
 });
+
+test('viewer rejects inconsistent series percentages and impossible aggregate budgets', async () => {
+  const series = await runSeries({ requests: 20, failEvery: 3 }, 3, true);
+  assert.equal(decode(series).rows.length, 4); // exactly 120 seconds of deadline budget
+  for (const change of [
+    r => r.summary[0].failedPct = 100,
+    r => r.options.timeoutMs++,
+    r => r.options.requestBytes = 262144,
+    r => r.summary[0].minBps = r.summary[0].medianBps + 1,
+  ]) {
+    const copy = structuredClone(series);
+    change(copy);
+    assert.throws(() => decode(copy), /Некорректные/);
+  }
+});
