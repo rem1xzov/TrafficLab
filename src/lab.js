@@ -1,3 +1,4 @@
+import { delayPlan } from './profile.js';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -127,13 +128,13 @@ function localExchange(port, token, hop, options, job, parentSignal) {
   });
 }
 
-async function runScenario(options, staged) {
+async function runScenario(options, staged, delays) {
   const token = randomBytes(16).toString('hex');
   const outerHop = newHop(staged ? 'client → accounting' : 'client → terminal');
   const innerHop = staged ? newHop('accounting → terminal') : null;
   const terminalHop = innerHop ?? outerHop;
   const terminal = createLocalServer(options, token, terminalHop, async (job, res, signal) => {
-    if (options.delayMs) await sleep(options.delayMs, undefined, { signal });
+    if (delays[job - 1]) await sleep(delays[job - 1], undefined, { signal });
     if (signal.aborted) return;
     const failed = options.failEvery !== 0 && job % options.failEvery === 0;
     sendResponse(res, terminalHop, failed ? 503 : 200, failed ? Buffer.alloc(0) : bodyFor(options.responseBytes, job, true));
@@ -191,10 +192,12 @@ async function runScenario(options, staged) {
 
 export async function runLab(input = {}) {
   const options = validateConfig(input);
-  const direct = await runScenario(options, false);
-  const staged = await runScenario(options, true);
+  const delays = delayPlan(options);
+  const direct = await runScenario(options, false, delays);
+  const staged = await runScenario(options, true, delays);
   return {
     schemaVersion: 1,
+    ...(options.profile && { plannedDelayMs: delays }),
     environment: { bind: HOST, protocol: 'HTTP/1.1', simulated: true },
     options,
     measurement: 'Synthetic HTTP body bytes only; not headers, transport overhead, carrier billing, real-world routes or geographic traffic.',

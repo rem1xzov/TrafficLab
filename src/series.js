@@ -15,6 +15,8 @@ export function summarize(samples) {
     failedPct: round(100 * (jobs.length - successful.length) / jobs.length),
     p50Ms: percentile(successful, 0.5),
     p95Ms: percentile(successful, 0.95),
+    p99Ms: percentile(successful, 0.99),
+    iqrMs: successful.length ? round(percentile(successful, 0.75) - percentile(successful, 0.25)) : null,
     minBps: Math.min(...rates),
     medianBps: percentile(rates, 0.5),
     maxBps: Math.max(...rates),
@@ -27,11 +29,12 @@ export async function runSeries(input, repeat = 1, baseline = false) {
   }
   const conditions = baseline ? ['baseline', 'configured'] : ['configured'];
   const options = validateConfig(input, repeat * conditions.length);
+  const { profile, seed, ...fixed } = options;
   const runs = [];
   for (let i = 0; i < repeat; i++) {
     // Alternate condition order to distribute startup effects across pairs.
     for (const condition of i % 2 ? [...conditions].reverse() : conditions) {
-      const config = condition === 'baseline' ? { ...options, delayMs: 0, failEvery: 0 } : options;
+      const config = condition === 'baseline' ? { ...fixed, delayMs: 0, failEvery: 0 } : options;
       runs.push({ round: i + 1, condition, report: await runLab(config) });
     }
   }
@@ -41,7 +44,12 @@ export async function runSeries(input, repeat = 1, baseline = false) {
       condition, scenario, ...summarize(group.map(r => r.report[scenario])),
     }));
   });
-  return { schemaVersion: 2, repeat, baseline, options, measurement: runs[0].report.measurement, summary, runs };
+  const delays = runs.find(r => r.condition === 'configured').report.plannedDelayMs;
+  const plan = delays && {
+    profile, seed, p50Ms: percentile(delays, 0.5), p95Ms: percentile(delays, 0.95),
+    maxMs: Math.max(...delays), atOrAboveTimeout: delays.filter(d => d >= options.timeoutMs).length,
+  };
+  return { ...(plan && { plan }), schemaVersion: 2, repeat, baseline, options, measurement: runs[0].report.measurement, summary, runs };
 }
 
 export function renderHtml(series) {
@@ -63,9 +71,10 @@ tr:nth-child(even){background:#e8f6f5}code{overflow-wrap:anywhere}
 <h1>TrafficLab · 127.0.0.1</h1>
 <p>Rounds: ${series.repeat}. Configured settings: <code>${JSON.stringify(series.options)}</code></p>
 ${series.baseline ? '<p>Baseline uses zero delay and no injected failures.</p>' : ''}
+${series.plan ? '<p>Planned delay per configured round: <code>' + JSON.stringify(series.plan) + '</code></p>' : ''}
 <div><table><thead><tr>${columns.map(k => '<th>' + k + '</th>').join('')}</tr></thead>
 <tbody>${rows.join('')}</tbody></table></div>
-<p>Latency in ms across successful jobs only (— if none). Bps = useful body bytes per second across runs.
+<p>Latency (including interquartile range, iqrMs) in ms across successful jobs only (— if none). Bps = useful body bytes per second across runs.
 Failed % includes errors, timeouts and invalid responses.</p>
 <p>${series.measurement}</p></html>`;
 }

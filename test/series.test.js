@@ -60,3 +60,17 @@ test('CLI validates all flags and cumulative budgets before starting', () => {
   assert.match(cli('--baseline --repeat 4', 1), /deadline/);
   assert.match(cli('--repeat 3 --request-bytes 262144 --response-bytes 262144', 1), /body budget/);
 });
+
+test('CLI replays a known plan across rounds and exports settings', () => {
+  const flags = '--profile jitter --delay-ms 10 --seed 42 --requests 8';
+  const series = JSON.parse(cli(flags + ' --repeat 2 --fail-every 4 --json'));
+  for (const run of series.runs) {
+    assert.deepEqual(run.report.plannedDelayMs, [2, 0, 6, 2, 4, 0, 4, 1]);
+    assert.equal(run.report.direct.tallies.error, 2);
+    assert.equal(run.report.staged.tallies.error, 2);
+  }
+  assert.equal(series.plan.p50Ms, 2);
+  assert.equal(series.plan.p95Ms, 5.3);
+  assert.match(cli(flags + ' --html'), /Planned delay.*jitter.*"seed":42/);
+  for (const args of ['--profile bogus --delay-ms 1', '--seed 42', '--profile', flags + ' --seed 2']) cli(args, 1);
+});

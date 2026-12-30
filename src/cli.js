@@ -3,17 +3,20 @@ import { runLab } from './lab.js';
 import { DEFAULTS } from './config.js';
 
 const flags = new Map([
+  ['--seed', 'seed'],
   ['--requests', 'requests'], ['--concurrency', 'concurrency'], ['--request-bytes', 'requestBytes'],
   ['--response-bytes', 'responseBytes'], ['--timeout-ms', 'timeoutMs'], ['--delay-ms', 'delayMs'], ['--fail-every', 'failEvery'],
 ]);
-const HELP = `TrafficLab 0.2.0 — loopback-only synthetic HTTP measurement
+const HELP = `TrafficLab 0.3.0 — loopback-only synthetic HTTP measurement
 Usage: npm start -- [options]
   --requests N       requests per scenario (default ${DEFAULTS.requests})
   --concurrency N    concurrent jobs (default ${DEFAULTS.concurrency})
   --request-bytes N  synthetic request body (default ${DEFAULTS.requestBytes})
   --response-bytes N synthetic success response body (default ${DEFAULTS.responseBytes})
   --timeout-ms N     client deadline per job (default ${DEFAULTS.timeoutMs})
-  --delay-ms N       terminal delay (default ${DEFAULTS.delayMs})
+  --profile NAME     jitter or spikes (enables series, requires positive --delay-ms)
+  --seed N           profile seed 0–4294967295 (default 1)
+  --delay-ms N       fixed delay or profile maximum (default ${DEFAULTS.delayMs})
   --fail-every N     inject HTTP 503 each Nth job; 0 disables (default ${DEFAULTS.failEvery})
   --repeat N         rounds per condition (1–10, enables series)
   --baseline         also run with delay and failures disabled
@@ -30,6 +33,7 @@ function parse(args) {
     const flag = args[i];
     if (seen.has(flag)) throw new Error(`Duplicate flag: ${flag}`);
     seen.add(flag);
+    if (flag === '--profile') { options.profile = args[++i]; continue; }
     if (flag === '--json') { json = true; continue; }
     if (flag === '--baseline') { baseline = true; continue; }
     if (flag === '--html') { html = true; continue; }
@@ -49,11 +53,12 @@ try {
     console.log(HELP);
   } else {
     const { options, json, html, baseline, repeat } = parse(args);
-    if (html || baseline || repeat !== undefined) {
+    if (options.profile || html || baseline || repeat !== undefined) {
       const series = await runSeries(options, repeat, baseline);
       if (html) console.log(renderHtml(series));
       else if (json) console.log(JSON.stringify(series, null, 2));
       else {
+        if (series.plan) console.log('Configured delay (ms):', series.plan);
         console.table(series.summary);
         console.log('Rounds per condition:', series.repeat, '| Bps = useful body bytes/s | latency: successes only');
         console.log(series.measurement);
