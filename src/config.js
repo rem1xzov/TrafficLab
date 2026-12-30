@@ -11,8 +11,9 @@ export const LIMITS = Object.freeze({
 export const MAX_BODY_BUDGET = 64 * 1024 * 1024;
 export const MAX_WALL_BUDGET_MS = 120000;
 
-export function validateConfig(input = {}) {
+export function validateConfig(input = {}, comparisons = 1) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Expected an options object');
+  if (!Number.isSafeInteger(comparisons) || comparisons < 1 || comparisons > 20) throw new RangeError("Invalid comparison count");
   const options = { ...DEFAULTS };
   for (const [key, value] of Object.entries(input)) {
     if (!Object.hasOwn(LIMITS, key)) throw new RangeError(`Unknown option: ${key}`);
@@ -24,7 +25,7 @@ export function validateConfig(input = {}) {
   }
   if (options.concurrency > options.requests) throw new RangeError('concurrency cannot exceed requests');
   // One comparison contains one direct and two staged local exchanges per job.
-  if (3 * options.requests * (options.requestBytes + options.responseBytes) > MAX_BODY_BUDGET) throw new RangeError('Total comparison body budget exceeds 64 MiB');
-  if (2 * Math.ceil(options.requests / options.concurrency) * options.timeoutMs > MAX_WALL_BUDGET_MS) throw new RangeError('Worst-case comparison deadline exceeds 120 seconds');
+  if (comparisons * 3 * options.requests * (options.requestBytes + options.responseBytes) > MAX_BODY_BUDGET) throw new RangeError('Total comparison body budget exceeds 64 MiB');
+  if (comparisons * 2 * Math.ceil(options.requests / options.concurrency) * options.timeoutMs > MAX_WALL_BUDGET_MS) throw new RangeError('Worst-case comparison deadline exceeds 120 seconds');
   return Object.freeze(options);
 }

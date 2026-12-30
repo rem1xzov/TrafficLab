@@ -1,3 +1,4 @@
+import { runSeries, renderHtml } from './series.js';
 import { runLab } from './lab.js';
 import { DEFAULTS } from './config.js';
 
@@ -5,7 +6,7 @@ const flags = new Map([
   ['--requests', 'requests'], ['--concurrency', 'concurrency'], ['--request-bytes', 'requestBytes'],
   ['--response-bytes', 'responseBytes'], ['--timeout-ms', 'timeoutMs'], ['--delay-ms', 'delayMs'], ['--fail-every', 'failEvery'],
 ]);
-const HELP = `TrafficLab 0.1.0 — loopback-only synthetic HTTP measurement
+const HELP = `TrafficLab 0.2.0 — loopback-only synthetic HTTP measurement
 Usage: npm start -- [options]
   --requests N       requests per scenario (default ${DEFAULTS.requests})
   --concurrency N    concurrent jobs (default ${DEFAULTS.concurrency})
@@ -14,25 +15,32 @@ Usage: npm start -- [options]
   --timeout-ms N     client deadline per job (default ${DEFAULTS.timeoutMs})
   --delay-ms N       terminal delay (default ${DEFAULTS.delayMs})
   --fail-every N     inject HTTP 503 each Nth job; 0 disables (default ${DEFAULTS.failEvery})
+  --repeat N         rounds per condition (1–10, enables series)
+  --baseline         also run with delay and failures disabled
+  --html             offline series report on stdout
   --json             JSON report instead of table
   --help             show help
 No host, URL, network proxy or real tariff settings are supported.`;
 
 function parse(args) {
   const options = {};
-  let json = false;
+  let json = false, html = false, baseline = false, repeat;
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (seen.has(flag)) throw new Error(`Duplicate flag: ${flag}`);
     seen.add(flag);
     if (flag === '--json') { json = true; continue; }
-    if (!flags.has(flag)) throw new Error(`Unknown flag: ${flag}`);
+    if (flag === '--baseline') { baseline = true; continue; }
+    if (flag === '--html') { html = true; continue; }
+    if (flag !== '--repeat' && !flags.has(flag)) throw new Error(`Unknown flag: ${flag}`);
     const value = args[++i];
     if (typeof value !== 'string' || !/^\d+$/.test(value)) throw new Error(`Expected a non-negative integer for ${flag}`);
-    options[flags.get(flag)] = Number(value);
+    if (flag === '--repeat') repeat = Number(value);
+    else options[flags.get(flag)] = Number(value);
   }
-  return { options, json };
+  if (json && html) throw new Error('Choose either --json or --html');
+  return { options, json, html, baseline, repeat };
 }
 
 try {
@@ -40,20 +48,31 @@ try {
   if (args.length === 1 && args[0] === '--help') {
     console.log(HELP);
   } else {
-    const { options, json } = parse(args);
-    const report = await runLab(options);
-    if (json) console.log(JSON.stringify(report, null, 2));
-    else {
-      console.log(HELP.split('\n')[0]);
-      console.table([report.direct, report.staged].map((s) => ({
-        scenario: s.scenario, completed: s.tallies.success, errors: s.tallies.error,
-        timeouts: s.tallies.timeout, invalid: s.tallies.invalid,
-        bodyBytesReceived: s.totalReceivedBodyBytes, p50Ms: s.latencyMs.p50, p95Ms: s.latencyMs.p95,
-        usefulBytesPerSec: s.usefulBytesPerSecond,
-      })));
-      console.log('Staged/direct body ratio:', report.comparison.stagedToDirectReceivedBodyRatio ?? 'n/a');
-      console.log(report.measurement);
-      console.log('Use --json for per-hop counters and per-job results.');
+    const { options, json, html, baseline, repeat } = parse(args);
+    if (html || baseline || repeat !== undefined) {
+      const series = await runSeries(options, repeat, baseline);
+      if (html) console.log(renderHtml(series));
+      else if (json) console.log(JSON.stringify(series, null, 2));
+      else {
+        console.table(series.summary);
+        console.log('Rounds per condition:', series.repeat, '| Bps = useful body bytes/s | latency: successes only');
+        console.log(series.measurement);
+      }
+    } else {
+      const report = await runLab(options);
+      if (json) console.log(JSON.stringify(report, null, 2));
+      else {
+        console.log(HELP.split('\n')[0]);
+        console.table([report.direct, report.staged].map((s) => ({
+          scenario: s.scenario, completed: s.tallies.success, errors: s.tallies.error,
+          timeouts: s.tallies.timeout, invalid: s.tallies.invalid,
+          bodyBytesReceived: s.totalReceivedBodyBytes, p50Ms: s.latencyMs.p50, p95Ms: s.latencyMs.p95,
+          usefulBytesPerSec: s.usefulBytesPerSecond,
+        })));
+        console.log('Staged/direct body ratio:', report.comparison.stagedToDirectReceivedBodyRatio ?? 'n/a');
+        console.log(report.measurement);
+        console.log('Use --json for per-hop counters and per-job results.');
+      }
     }
   }
 } catch (error) {
